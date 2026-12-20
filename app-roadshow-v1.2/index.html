@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>校园人群密度监控大屏</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --status: #00ff7f;
+      --bg1: #050b14;
+      --bg2: #0a192f;
+      --accent: #00f0ff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Orbitron', 'Microsoft YaHei', sans-serif;
+      background: radial-gradient(circle at 50% 50%, var(--bg2), var(--bg1));
+      color: #fff;
+      min-height: 100vh;
+      overflow: hidden;
+      transition: background 0.5s ease;
+    }
+    .grid {
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0, 240, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 240, 255, 0.04) 1px, transparent 1px);
+      background-size: 60px 60px;
+      pointer-events: none; z-index: 0;
+    }
+    .scanline {
+      position: fixed; inset: 0;
+      background: linear-gradient(transparent 50%, rgba(0, 240, 255, 0.03) 50%);
+      background-size: 100% 4px;
+      pointer-events: none; z-index: 1;
+      animation: scanMove 8s linear infinite;
+    }
+    @keyframes scanMove { 0% { transform: translateY(-100%); } 100% { transform: translateY(100%); } }
+    .alarm {
+      position: fixed; inset: 0;
+      pointer-events: none; z-index: 2;
+      opacity: 0;
+    }
+    .alarm.active { animation: alarmFlash 0.6s infinite; }
+    @keyframes alarmFlash {
+      0%, 100% { opacity: 0; }
+      50% { opacity: 0.35; background: rgba(255, 0, 0, 0.5); box-shadow: inset 0 0 120px rgba(255, 0, 0, 0.8); }
+    }
+    .container {
+      position: relative; z-index: 10;
+      display: flex; flex-direction: column;
+      height: 100vh; padding: 10px; gap: 8px;
+    }
+    header {
+      text-align: center; padding: 8px 14px;
+      border: 1px solid rgba(0, 240, 255, 0.35);
+      background: rgba(0, 240, 255, 0.05);
+      border-radius: 10px;
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.12);
+      transition: all 0.3s ease;
+      flex-shrink: 0;
+    }
+    header.alert { border-color: #ff2a2a; background: rgba(255, 42, 42, 0.1); box-shadow: 0 0 35px rgba(255, 0, 0, 0.45); animation: titlePulse 0.8s infinite; }
+    header.green { border-color: #00ff7f; background: rgba(0, 255, 127, 0.08); box-shadow: 0 0 18px rgba(0, 255, 127, 0.2); }
+    h1 { font-size: 1.5rem; letter-spacing: 4px; text-transform: uppercase; color: var(--status); text-shadow: 0 0 10px currentColor; transition: color 0.3s; margin-bottom: 2px; }
+    .sub-title { font-size: 0.72rem; color: #8aa; letter-spacing: 2px; }
+    @keyframes titlePulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+
+    .main {
+      flex: 1; position: relative; min-height: 0;
+      border-radius: 14px; overflow: hidden;
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      background: #000;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.4);
+    }
+    .video-wrap {
+      position: absolute; inset: 0; background: #000;
+    }
+    video, canvas.overlay {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    canvas.overlay { pointer-events: none; }
+
+    .hud {
+      position: absolute; z-index: 20;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+    .hud-title {
+      top: 10px; left: 10px;
+      display: flex; align-items: center; gap: 12px;
+      padding: 8px 12px;
+    }
+    .panel-title { font-size: 0.9rem; color: var(--accent); letter-spacing: 2px; }
+    .btn {
+      background: rgba(0, 240, 255, 0.1); border: 1px solid rgba(0, 240, 255, 0.35);
+      color: var(--accent); padding: 3px 10px; border-radius: 6px; cursor: pointer;
+      font-family: inherit; font-size: 0.72rem; transition: all 0.2s;
+    }
+    .btn:hover { background: rgba(0, 240, 255, 0.25); box-shadow: 0 0 8px rgba(0, 240, 255, 0.4); }
+    .btn.warn { border-color: #ffd700; color: #ffd700; background: rgba(255, 215, 0, 0.15); }
+
+    .metrics-float {
+      top: 10px; right: 10px; width: 240px;
+      display: grid; gap: 8px; background: transparent; border: none; backdrop-filter: none;
+      pointer-events: none;
+    }
+    .metrics-float > * { pointer-events: auto; }
+    .metric {
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      border-radius: 10px; padding: 14px 8px;
+      text-align: center; position: relative; overflow: hidden;
+      backdrop-filter: blur(6px);
+    }
+    .metric::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--status); opacity: 0.8; box-shadow: 0 0 8px var(--status); }
+    .metric-label { font-size: 0.72rem; color: #8aa; margin-bottom: 6px; letter-spacing: 2px; }
+    .metric-value { font-size: 3rem; font-weight: 700; color: var(--status); text-shadow: 0 0 15px currentColor; transition: color 0.3s; line-height: 1; }
+    .metric-sub { font-size: 0.65rem; color: #7d9; margin-top: 4px; }
+    .status-badge {
+      display: inline-block; padding: 5px 18px; border-radius: 20px;
+      border: 2px solid var(--status); font-size: 1.4rem; font-weight: 700;
+      color: var(--status); box-shadow: 0 0 18px var(--status);
+      transition: all 0.3s;
+    }
+
+    .settings-panel {
+      top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 520px; max-height: 82vh; overflow-y: auto;
+      display: none; padding: 14px;
+    }
+    .settings-panel.open { display: block; }
+    .settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .setting-group {
+      background: rgba(0,0,0,0.25); border: 1px solid rgba(0,240,255,0.15);
+      border-radius: 8px; padding: 10px;
+    }
+    .setting-title { font-size: 0.75rem; color: var(--accent); margin-bottom: 8px; letter-spacing: 1px; }
+    .setting-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.68rem; color: #8aa; margin-bottom: 6px;
+    }
+    .setting-row label { display: flex; align-items: center; gap: 4px; }
+    .setting-row input, .setting-row select {
+      background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(0, 240, 255, 0.35);
+      color: #fff; padding: 2px 5px; border-radius: 4px; font-family: inherit;
+    }
+    .snapshot {
+      width: 100%; max-height: 70px; object-fit: contain; border-radius: 6px;
+      margin-top: 4px; border: 1px solid rgba(0, 240, 255, 0.2); background: rgba(0,0,0,0.3);
+    }
+    .log {
+      font-family: 'Courier New', monospace; font-size: 0.62rem; color: #8aa;
+      max-height: 80px; overflow-y: auto; margin-top: 10px;
+      background: rgba(0,0,0,0.25); border-radius: 6px; padding: 5px;
+    }
+    .log div { margin-bottom: 2px; }
+
+    .ticker {
+      height: 34px; background: rgba(0, 0, 0, 0.45);
+      border-top: 1px solid rgba(0, 240, 255, 0.3);
+      border-bottom: 1px solid rgba(0, 240, 255, 0.3);
+      display: flex; align-items: center; overflow: hidden;
+      border-radius: 8px; position: relative; flex-shrink: 0;
+    }
+    .ticker::before { content: '▶'; position: absolute; left: 10px; color: var(--accent); font-size: 0.65rem; }
+    .ticker span {
+      display: inline-block; white-space: nowrap; padding-left: 100%;
+      animation: scroll 18s linear infinite; color: var(--accent);
+      font-size: 0.9rem;
+    }
+    @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+    .loading {
+      position: fixed; inset: 0; background: #02060b; z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    }
+    .spinner {
+      width: 70px; height: 70px; border: 4px solid rgba(0, 240, 255, 0.15);
+      border-top-color: #00f0ff; border-radius: 50%; animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+    @media (max-width: 600px) {
+      .metrics-float { width: 160px; }
+      .metric-value { font-size: 2.2rem; }
+      .settings-panel { width: 92vw; }
+      .settings-grid { grid-template-columns: 1fr; }
+    }
+    .mode-badge, .service-badge {
+      display: inline-flex; align-items: center; gap: 5px; margin-left: 8px;
+      padding: 3px 8px; border: 1px solid currentColor; border-radius: 999px;
+      font-size: 0.65rem; letter-spacing: 1px; color: #00f0ff;
+    }
+    .mode-badge.simulation { color: #ffd700; }
+    .service-badge.offline { color: #ff6347; }
+    .service-badge.ready { color: #00ff7f; }
+    .service-badge.checking { color: #ffd700; }
+    .status-badge.alert { color: #ff2a2a; border-color: #ff2a2a; box-shadow: 0 0 18px #ff2a2a; }
+    .status-badge.fault { color: #ff6347; border-color: #ff6347; box-shadow: 0 0 18px #ff6347; }
+    header.fault { border-color: #ff6347; background: rgba(255, 99, 71, 0.12); box-shadow: 0 0 30px rgba(255, 99, 71, 0.35); }
+    .video-state { position: absolute; left: 16px; bottom: 16px; z-index: 20; max-width: 55%; padding: 8px 12px; border-radius: 8px; background: rgba(0,0,0,.7); border: 1px solid rgba(255,99,71,.7); color: #ffb0a0; font-size: .72rem; }
+    .mode-controls { grid-column: 1 / -1; }
+    .mode-controls input[type="range"] { width: 110px; accent-color: #ffd700; }
+    .mode-controls input[type="number"] { width: 55px; }
+    .control-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .btn.active { color: #00ff7f; border-color: #00ff7f; background: rgba(0,255,127,.15); }
+  </style>
+</head>
+<body>
+  <div class="grid"></div>
+  <div class="scanline"></div>
+  <div class="alarm" id="alarm"></div>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <div style="color:#8aa;letter-spacing:2px;">正在加载人体检测模型与摄像头...</div>
+  </div>
+
+  <div class="container">
+    <header id="header" class="green">
+      <h1 id="title">校园人群密度监控大屏</h1>
+      <div class="sub-title">AI 人体检测 · 实时安全评估</div>
+    </header>
+
+    <div class="main">
+      <div class="video-wrap" id="videoWrap">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay" class="overlay"></canvas>
+        <div class="video-state hidden" id="videoState"></div>
+      </div>
+
+      <div class="hud hud-title">
+        <div class="panel-title">● 实时视频流</div>
+        <span class="mode-badge" id="modeBadge">YOLO 实时</span>
+        <span class="service-badge checking" id="serviceBadge">AI 服务检查中</span>
+        <button class="btn" id="settingsBtn">⚙ 设置</button>
+      </div>
+
+      <div class="hud metrics-float">
+        <div class="metric">
+          <div class="metric-label">实时人数</div>
+          <div class="metric-value" id="count">0</div>
+          <div class="metric-sub">人体检测计数</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">安全评估</div>
+          <div class="metric-value"><span class="status-badge" id="statusText">安全</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">YOLO 推理</div>
+          <div class="metric-value" id="inferenceMs" style="font-size:1.7rem">--</div>
+          <div class="metric-sub" id="dataAge">等待有效数据</div>
+        </div>
+      </div>
+
+      <div class="hud settings-panel" id="settingsPanel">
+        <div class="settings-head">
+          <div class="panel-title">系统设置</div>
+          <button class="btn" id="closeSettings">关闭</button>
+        </div>
+        <div class="settings-grid">
+          <div class="setting-group">
+            <div class="setting-title">报警配置</div>
+            <div class="setting-row">
+              <label>报警人数阈值<input type="number" id="alarmThreshold" min="0" max="10000" value="35" style="width:70px;"></label>
+            </div>
+            <div class="setting-row"><span>升级/解除持续</span><span>系统固定 2s / 3s</span></div>
+            <div class="setting-row"><span>模型</span><span style="color:#00ff7f">YOLOv8n · person</span></div>
+          </div>
+
+          <div class="setting-group mode-controls">
+            <div class="setting-title">测试模拟（与真实 YOLO 数据严格分离）</div>
+            <div class="setting-row control-row">
+              <label>当前模式
+                <select id="modeSelect"><option value="real">YOLO 实时</option><option value="simulation">独立模拟</option></select>
+              </label>
+              <label>模拟人数 <input type="range" id="simCountRange" min="0" max="100" value="0"><input type="number" id="simCount" min="0" max="100" value="0"></label>
+            </div>
+            <div class="setting-row control-row">
+              <button class="btn" id="soundEnableBtn">🔇 启用声音</button>
+              <button class="btn warn" id="ackAlarmBtn">确认警报</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-title">监测区域</div>
+            <div class="setting-row"><span>配置</span><span id="roiName">读取中</span></div>
+            <div class="setting-row"><span>状态</span><span id="roiStatus">检查中</span></div>
+            <div class="setting-row"><span>判断规则</span><span>检测框底部中心点</span></div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-title">运行数据</div>
+            <div class="setting-row"><span>原始 YOLO 检测</span> <span id="rawCount">--</span></div>
+            <div class="setting-row"><span>ROI 显示人数</span> <span id="roiCount">--</span></div>
+            <div class="setting-row"><span>FPS</span> <span id="fps">0</span></div>
+            <img id="snapshot" class="snapshot" alt="最近 3 秒抓拍" src="">
+          </div>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+
+    <div class="ticker">
+      <span id="tickerText">系统初始化完成，等待视频流...</span>
+    </div>
+  </div>
+
+  <canvas id="capture" class="hidden"></canvas>
+
+  <script src="monitor_logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

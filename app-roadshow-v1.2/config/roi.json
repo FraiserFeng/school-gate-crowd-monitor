@@ -1,0 +1,11 @@
+{
+  "name": "DEMO_ONLY_REPLACE_WITH_AUTHORIZED_SCHOOL_ROI",
+  "environment": "demo",
+  "configured": true,
+  "normalized": {
+    "x": 0,
+    "y": 0,
+    "width": 1,
+    "height": 1
+  }
+}

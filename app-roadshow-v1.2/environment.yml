@@ -1,0 +1,11 @@
+name: campus-monitor
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - numpy
+  - opencv
+  - pillow
+  - pip
+  - pip:
+      - ultralytics>=8.0.0
